@@ -1,0 +1,504 @@
+{
+  "schema_version": "3.2",
+  "module": "contract-hub",
+  "description": "全栈标准对象黄金样板：标准对象/语义字段/主子明细/规则/可选状态机/隔离钩子 + 语义视觉 Token/6态交互/危险动作确认",
+  "design": {
+    "theme_mode": "light",
+    "density": "comfortable",
+    "tokens": {
+      "canvas": "#f7f8fa",
+      "surface": "#ffffff",
+      "elevated": "#ffffff",
+      "text_primary": "#111827",
+      "text_secondary": "#4b5563",
+      "muted": "#9ca3af",
+      "border": "#e5e7eb",
+      "accent": "#2563eb",
+      "success": "#16a34a",
+      "warning": "#d97706",
+      "danger": "#dc2626",
+      "info": "#0284c7"
+    }
+  },
+  "entities": {
+    "counterparty": {
+      "label": "往来单位",
+      "description": "标准主数据对象（无状态机）",
+      "is_std": true,
+      "fields": {
+        "id": {
+          "label": "往来单位标识",
+          "type": "string",
+          "is_std": true,
+          "required": true,
+          "unique": true
+        },
+        "name": {
+          "label": "单位名称",
+          "type": "string",
+          "is_std": true,
+          "required": true
+        },
+        "credit_code": {
+          "label": "统一社会信用代码",
+          "type": "string",
+          "is_std": true,
+          "required": false,
+          "unique": true
+        },
+        "contact_user": {
+          "label": "负责人",
+          "type": "user",
+          "is_std": true,
+          "required": false
+        }
+      }
+    },
+    "contract": {
+      "label": "标准合同",
+      "description": "合同主对象（含关联、主子明细、汇总公式、声明式规则、可选状态机与隔离钩子）",
+      "is_std": true,
+      "fields": {
+        "id": {
+          "label": "合同编号",
+          "type": "string",
+          "is_std": true,
+          "required": true,
+          "unique": true
+        },
+        "title": {
+          "label": "合同名称",
+          "type": "string",
+          "is_std": true,
+          "required": true
+        },
+        "counterparty_id": {
+          "label": "签约方",
+          "type": "reference",
+          "is_std": true,
+          "required": true,
+          "ref_entity": "counterparty",
+          "relation": "lookup"
+        },
+        "signed_date": {
+          "label": "签约日期",
+          "type": "date",
+          "is_std": true,
+          "required": false
+        },
+        "items": {
+          "label": "合同明细",
+          "type": "detail_list",
+          "is_std": true,
+          "required": false,
+          "ref_entity": "contract_item",
+          "relation": "master_detail"
+        },
+        "total_amount": {
+          "label": "合同总额",
+          "type": "formula",
+          "is_std": true,
+          "required": false,
+          "formula": "SUM(items.subtotal)"
+        },
+        "attachment_file": {
+          "label": "合同正文附件",
+          "type": "attachment",
+          "is_std": true,
+          "required": false
+        },
+        "status": {
+          "label": "合同状态",
+          "type": "enum",
+          "is_std": true,
+          "required": true,
+          "values": [
+            "draft",
+            "active",
+            "closed"
+          ],
+          "default": "draft"
+        }
+      },
+      "workflow": {
+        "status_field": "status",
+        "initial": "draft",
+        "states": [
+          "draft",
+          "active",
+          "closed"
+        ],
+        "transitions": {
+          "activate-contract": {
+            "from": [
+              "draft"
+            ],
+            "to": "active"
+          },
+          "close-contract": {
+            "from": [
+              "active"
+            ],
+            "to": "closed"
+          }
+        }
+      },
+      "rules": [
+        {
+          "id": "rule-contract-activate-requires-date",
+          "kind": "validation",
+          "expression": "status != 'active' || signed_date != null",
+          "description": "生效合同必须填写签约日期"
+        },
+        {
+          "id": "rule-contract-total-derived",
+          "kind": "derived",
+          "expression": "total_amount = SUM(items.subtotal)",
+          "description": "合同总额由明细小计自动汇总"
+        }
+      ],
+      "hooks": [
+        {
+          "point": "beforeUpdate",
+          "description": "当 contract 进入 active 状态前，调用外部信用核验接口校验签约方风险"
+        },
+        {
+          "point": "customAction",
+          "description": "close-contract 执行归档通知与台账快照锁定"
+        }
+      ]
+    },
+    "contract_item": {
+      "label": "合同明细行",
+      "description": "从属于合同的标准子表对象（无状态机）",
+      "is_std": true,
+      "fields": {
+        "id": {
+          "label": "明细标识",
+          "type": "string",
+          "is_std": true,
+          "required": true,
+          "unique": true
+        },
+        "contract_id": {
+          "label": "所属合同",
+          "type": "reference",
+          "is_std": true,
+          "required": true,
+          "ref_entity": "contract",
+          "relation": "master_detail"
+        },
+        "item_name": {
+          "label": "标的物名称",
+          "type": "string",
+          "is_std": true,
+          "required": true
+        },
+        "quantity": {
+          "label": "数量",
+          "type": "number",
+          "is_std": true,
+          "required": true,
+          "default": 1
+        },
+        "unit_price": {
+          "label": "单价",
+          "type": "money",
+          "is_std": true,
+          "required": true,
+          "default": 0
+        },
+        "subtotal": {
+          "label": "小计金额",
+          "type": "formula",
+          "is_std": true,
+          "required": false,
+          "formula": "quantity * unit_price"
+        }
+      }
+    }
+  },
+  "operations": {
+    "list-contracts": {
+      "entity": "contract",
+      "kind": "query",
+      "visibility": "user",
+      "input": {
+        "status": "string?"
+      },
+      "output": {
+        "items": "contract[]"
+      },
+      "permission": "contract:read",
+      "side_effect": "none",
+      "idempotent": true,
+      "audited": false,
+      "consistency": "none"
+    },
+    "get-contract": {
+      "entity": "contract",
+      "kind": "query",
+      "visibility": "user",
+      "input": {
+        "contract_id": "string"
+      },
+      "output": {
+        "contract": "contract"
+      },
+      "permission": "contract:read",
+      "side_effect": "none",
+      "idempotent": true,
+      "audited": false,
+      "consistency": "none"
+    },
+    "list-counterparties": {
+      "entity": "counterparty",
+      "kind": "query",
+      "visibility": "user",
+      "input": {
+        "keyword": "string?"
+      },
+      "output": {
+        "items": "counterparty[]"
+      },
+      "permission": "counterparty:read",
+      "side_effect": "none",
+      "idempotent": true,
+      "audited": false,
+      "consistency": "none"
+    },
+    "create-contract": {
+      "entity": "contract",
+      "kind": "command",
+      "visibility": "user",
+      "changes_state": false,
+      "input": {
+        "title": "string",
+        "counterparty_id": "string"
+      },
+      "output": {
+        "contract_id": "string"
+      },
+      "permission": "contract:create",
+      "side_effect": "write",
+      "idempotent": true,
+      "audited": true,
+      "consistency": "atomic"
+    },
+    "update-contract": {
+      "entity": "contract",
+      "kind": "command",
+      "visibility": "user",
+      "changes_state": false,
+      "input": {
+        "contract_id": "string",
+        "title": "string?",
+        "signed_date": "date?"
+      },
+      "output": {
+        "contract": "contract"
+      },
+      "permission": "contract:update",
+      "side_effect": "write",
+      "idempotent": true,
+      "audited": true,
+      "consistency": "atomic"
+    },
+    "activate-contract": {
+      "entity": "contract",
+      "kind": "command",
+      "visibility": "user",
+      "changes_state": true,
+      "input": {
+        "contract_id": "string"
+      },
+      "output": {
+        "status": "string"
+      },
+      "permission": "contract:activate",
+      "side_effect": "write",
+      "idempotent": true,
+      "audited": true,
+      "consistency": "atomic"
+    },
+    "close-contract": {
+      "entity": "contract",
+      "kind": "command",
+      "visibility": "user",
+      "changes_state": true,
+      "input": {
+        "contract_id": "string"
+      },
+      "output": {
+        "status": "string"
+      },
+      "permission": "contract:close",
+      "side_effect": "write",
+      "idempotent": true,
+      "audited": true,
+      "consistency": "atomic"
+    }
+  },
+  "views": {
+    "contract-list": {
+      "entity": "contract",
+      "archetype": "list",
+      "description": "合同台账列表投影（含状态筛选、6态反馈与新建入口）",
+      "read_operations": [
+        "list-contracts",
+        "list-counterparties"
+      ],
+      "bindings": {
+        "title": "contract.title",
+        "counterpartyId": "contract.counterparty_id",
+        "counterpartyName": "counterparty.name",
+        "totalAmount": "contract.total_amount",
+        "status": "contract.status"
+      },
+      "regions": {
+        "filter": {
+          "role": "filter",
+          "bindings": [
+            "counterpartyId",
+            "status"
+          ]
+        },
+        "table": {
+          "role": "table",
+          "bindings": [
+            "title",
+            "counterpartyName",
+            "totalAmount",
+            "status"
+          ]
+        },
+        "toolbar": {
+          "role": "context-actions",
+          "bindings": []
+        }
+      },
+      "actions": {
+        "create": {
+          "operation": "create-contract",
+          "region": "toolbar",
+          "priority": "primary",
+          "scope": "toolbar",
+          "label": "新建合同"
+        }
+      },
+      "states": {
+        "loading": "展示 5 行表格式骨架屏占位，筛选栏保持可见",
+        "empty": "暂无合同记录，展示空态引导卡片并突出「新建合同」主动作",
+        "error": "列表加载失败时提示具体原因并提供「重新加载」重试按钮"
+      },
+      "responsive": {
+        "desktop": "顶部精简筛选栏 + 全宽数据表格，金额右对齐",
+        "mobile": "筛选折叠为抽屉入口 + 合同单据转双行摘要卡片列表"
+      }
+    },
+    "contract-detail": {
+      "entity": "contract",
+      "archetype": "record-detail",
+      "description": "合同详情与主子明细投影",
+      "read_operations": [
+        "get-contract",
+        "list-counterparties"
+      ],
+      "bindings": {
+        "title": "contract.title",
+        "counterpartyId": "contract.counterparty_id",
+        "signedDate": "contract.signed_date",
+        "totalAmount": "contract.total_amount",
+        "status": "contract.status",
+        "itemName": "contract_item.item_name",
+        "quantity": "contract_item.quantity",
+        "unitPrice": "contract_item.unit_price",
+        "subtotal": "contract_item.subtotal"
+      },
+      "regions": {
+        "summary": {
+          "role": "summary",
+          "bindings": [
+            "title",
+            "totalAmount",
+            "status"
+          ]
+        },
+        "headerForm": {
+          "role": "detail",
+          "bindings": [
+            "counterpartyId",
+            "signedDate"
+          ]
+        },
+        "itemsTable": {
+          "role": "table",
+          "bindings": [
+            "itemName",
+            "quantity",
+            "unitPrice",
+            "subtotal"
+          ]
+        },
+        "actionsBar": {
+          "role": "context-actions",
+          "bindings": []
+        }
+      },
+      "actions": {
+        "save": {
+          "operation": "update-contract",
+          "region": "actionsBar",
+          "priority": "context",
+          "scope": "detail",
+          "visible_in": [
+            "draft"
+          ],
+          "label": "保存草稿"
+        },
+        "activate": {
+          "operation": "activate-contract",
+          "region": "actionsBar",
+          "priority": "primary",
+          "scope": "detail",
+          "visible_in": [
+            "draft"
+          ],
+          "label": "生效合同"
+        },
+        "close": {
+          "operation": "close-contract",
+          "region": "actionsBar",
+          "priority": "primary",
+          "scope": "detail",
+          "visible_in": [
+            "active"
+          ],
+          "confirm": "关闭后合同将转为只读归档，确认继续？",
+          "label": "关闭合同"
+        }
+      },
+      "states": {
+        "loading": "摘要头与明细表分段显示骨架占位，动作栏置灰禁用",
+        "empty": "明细行暂无数据时显示「暂无合同明细」提示并引导补充条目",
+        "error": "单据读取或操作失败时在页内保留当前输入并给出可重试提示"
+      },
+      "responsive": {
+        "desktop": "顶部摘要条 + 两栏基础信息 + 下方主子明细表",
+        "mobile": "单列纵向堆叠，明细行转紧凑卡片，主动作吸底保留 40px+ 触控区"
+      }
+    }
+  },
+  "security": {
+    "authorization_authority": "backend",
+    "deny_by_default": true,
+    "client_secrets_forbidden": true
+  },
+  "error_codes": [
+    "UNAUTHORIZED",
+    "FORBIDDEN",
+    "INVALID_STATE",
+    "VALIDATION_ERROR",
+    "CONFLICT"
+  ]
+}
